@@ -335,6 +335,14 @@ export class AcpConfiguration {
         if ((option?.currentValue ?? thread.currentModelId) !== value) {
           const response = yield* this.#setConfigOption(thread, configId, value, () =>
             this.#connection(thread).setSessionConfigOption({ sessionId: thread.id, configId, value }),
+          ).pipe(
+            Effect.catch((failure) =>
+              !option && failure.cause instanceof RequestError && failure.cause.code === -32601
+                ? this.#timed("session/set_model", () =>
+                    this.#connection(thread).request("session/set_model", { sessionId: thread.id, modelId: value }),
+                  ).pipe(Effect.as({ configOptions: thread.configOptions }))
+                : Effect.fail(failure),
+            ),
           );
           thread.configOptions = response.configOptions;
         }

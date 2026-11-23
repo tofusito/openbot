@@ -46,6 +46,12 @@ serveFakeAcpAgent(
       peer.say(request.params.sessionId, `${title} heard: ${text.slice(-40)}`);
       peer.reply(request, { stopReason: "end_turn" });
     },
+    ...(process.env.FAKE_NO_CONFIG_OPTIONS
+      ? {
+          "session/set_config_option": (request, peer) =>
+            peer.fail(request, { code: -32601, message: "Method not found", data: "session/set_config_option" }),
+        }
+      : {}),
   },
   {
     onRequest: (request) =>

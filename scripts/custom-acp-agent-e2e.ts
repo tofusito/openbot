@@ -38,6 +38,7 @@ interface Report {
   restart?: { processesStopped: number; loadedSession: string | null | undefined; resumedReply: string };
   switch?: { missingSession: boolean };
   delete?: { refused: string };
+  kiroV2?: { methods: string[]; reply: string };
 }
 
 const root = await mkdtemp(join(tmpdir(), "openbot-custom-agent-e2e-"));
@@ -68,8 +69,11 @@ try {
   const workspace = join(root, "workspace");
   const alphaLog = join(root, "alpha.jsonl");
   const betaLog = join(root, "beta.jsonl");
+  const kiroExecutable = join(root, "kiro", "kiro-cli");
+  const kiroLog = join(root, "kiro.jsonl");
   await mkdir(workspace);
   await installFakeAgent(executable, "custom-acp");
+  await installFakeAgent(kiroExecutable, "custom-acp");
 
   const store = new CustomAgentStore({ path: join(root, "custom-agents.json"), cipher: xorCipher });
   await runCauseEffect(store.load());
@@ -97,6 +101,21 @@ try {
       env: [
         { name: "FAKE_LOG", value: betaLog },
         { name: "FAKE_TITLE", value: "Beta" },
+      ],
+      usagePrompt: null,
+    }),
+  );
+  await runCauseEffect(
+    store.save({
+      id: "kiro",
+      name: "Kiro",
+      command: kiroExecutable,
+      args: ["acp"],
+      env: [
+        { name: "FAKE_LOG", value: kiroLog },
+        { name: "FAKE_TITLE", value: "Kiro" },
+        { name: "FAKE_MODELS", value: "1" },
+        { name: "FAKE_NO_CONFIG_OPTIONS", value: "1" },
       ],
       usagePrompt: null,
     }),
@@ -211,6 +230,17 @@ try {
     "The agent process gets its env value.",
   );
   assert.equal((await readJsonl<LogEntry>(betaLog)).find((entry) => entry.event === "start")?.token, null);
+
+  const kiroThread = await startThread(client, { model: "kiro/deep", cwd: workspace });
+  const kiroReply = await reply(client, kiroThread, "kiro/deep", "hello kiro");
+  assert.match(kiroReply, /^Kiro heard: .*hello kiro$/);
+  const kiroRequests = (await readJsonl<LogEntry>(kiroLog)).filter((entry) => entry.event === "request");
+  assert.equal(
+    kiroRequests.findLast((entry) => entry.method === "session/set_model")?.modelId,
+    "deep",
+    "Kiro CLI on its V2 engine gets the model with session/set_model.",
+  );
+  report.kiroV2 = { methods: kiroRequests.map((entry) => entry.method ?? ""), reply: kiroReply };
 
   const quotedId = models.data.find((entry) => entry.displayName === "Alpha/Deep v2")?.model;
   assert.ok(quotedId && isAgentModel(quotedId), `The quoted model is listed: ${quotedId}`);
